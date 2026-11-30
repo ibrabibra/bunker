@@ -143,9 +143,12 @@ export default function HomePage() {
           <div>
             <label
               htmlFor="player-name"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
+              className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-700"
             >
-              Позывной игрока
+              <span>Ваш никнейм</span>
+              <span className="font-normal text-[11px] text-slate-400">
+                сохраняется на устройстве
+              </span>
             </label>
             <input
               id="player-name"

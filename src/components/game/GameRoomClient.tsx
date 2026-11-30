@@ -316,13 +316,13 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
       <main className="bg-grid-subtle flex min-h-screen flex-col items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-amber-600">
-            Комната {state.room.code}
+            Комната {state.room.code} • Без регистрации
           </span>
           <h1 className="mt-1 text-xl font-bold text-slate-900">
-            Представьтесь перед входом
+            Вход по приглашению
           </h1>
           <p className="mt-1.5 text-sm text-slate-500">
-            Введите позывной, чтобы подключиться к игре и голосовому чату.
+            Выберите никнейм — он сохранится прямо на этом устройстве.
           </p>
 
           <form onSubmit={handleJoinRoom} className="mt-5 space-y-4">
@@ -330,7 +330,7 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
               type="text"
               value={joinName}
               onChange={(e) => setJoinName(e.target.value)}
-              placeholder="Ваш позывной"
+              placeholder="Ваш никнейм"
               maxLength={32}
               required
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-amber-600 focus:bg-white focus:outline-none"
@@ -343,7 +343,11 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
               disabled={joining || !joinName.trim()}
               className="w-full rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition-all hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50"
             >
-              {joining ? 'Подключение...' : 'Войти в бункер'}
+              {joining
+                ? 'Подключение…'
+                : joinName.trim()
+                  ? `Войти как «${joinName.trim()}»`
+                  : 'Войти в бункер'}
             </button>
           </form>
         </div>
