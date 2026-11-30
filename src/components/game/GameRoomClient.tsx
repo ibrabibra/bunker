@@ -171,6 +171,17 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
     };
   }, [roomId, fetchRoomState]);
 
+  // Резервный polling каждые 5 сек на случай засыпания WebSocket на мобильных
+  useEffect(() => {
+    if (!roomId || state?.room.status === 'finished') return;
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchRoomState();
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [roomId, state?.room.status, fetchRoomState]);
+
   useEffect(() => {
     const endsAt = state?.room.phase_ends_at;
     if (!endsAt) {
@@ -178,7 +189,7 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
       return;
     }
 
-    let triggeredExpiry = false;
+    let lastExpiryFetchAt = 0;
 
     const updateTimer = () => {
       const diffSec = Math.max(
@@ -187,8 +198,8 @@ export function GameRoomClient({ code }: GameRoomClientProps) {
       );
       setSecondsLeft(diffSec);
 
-      if (diffSec === 0 && !triggeredExpiry) {
-        triggeredExpiry = true;
+      if (diffSec === 0 && Date.now() - lastExpiryFetchAt >= 2000) {
+        lastExpiryFetchAt = Date.now();
         void fetchRoomState();
       }
     };

@@ -4,6 +4,8 @@ import { extractSessionToken, loadRoomAndPlayers } from '@/lib/game/roomLookup';
 import { checkAndAdvanceTimers } from '@/lib/game/engine';
 import { sanitizeRoomState } from '@/lib/game/sanitize';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(
   req: NextRequest,
   context: { params: { code: string } }
@@ -47,7 +49,11 @@ export async function GET(
       requester?.id ?? null
     );
 
-    return NextResponse.json(sanitized);
+    return NextResponse.json(sanitized, {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    });
   } catch (err) {
     console.error('GET /api/rooms/[code] error:', err);
     return NextResponse.json(

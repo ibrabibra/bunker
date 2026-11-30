@@ -189,19 +189,28 @@ export async function advanceRevealTurnOrPhase(
       continue;
     }
 
+    // Проверяем, остались ли вообще закрытые карты у игрока
+    const cards = { ...(candidate.cards as PlayerCards) };
+    const closedTraits = ALL_TRAITS.filter(
+      (k) => cards[k] && !cards[k].isRevealed
+    );
+
+    if (closedTraits.length === 0) {
+      await admin
+        .from('players')
+        .update({ has_revealed_this_round: true })
+        .eq('id', candidate.id);
+      candidate.has_revealed_this_round = true;
+      continue;
+    }
+
     if (candidate.is_bot) {
       // Бот вскрывает карту автоматически
-      const cards = { ...(candidate.cards as PlayerCards) };
       let traitToReveal: TraitKey = 'profession';
 
-      if (room.round > 1) {
-        const closedTraits = ALL_TRAITS.filter(
-          (k) => cards[k] && !cards[k].isRevealed
-        );
-        if (closedTraits.length > 0) {
-          traitToReveal =
-            closedTraits[Math.floor(Math.random() * closedTraits.length)];
-        }
+      if (room.round > 1 || cards.profession?.isRevealed) {
+        traitToReveal =
+          closedTraits[Math.floor(Math.random() * closedTraits.length)];
       }
 
       if (cards[traitToReveal]) {
@@ -359,11 +368,6 @@ export async function finalizeVoting(
 
   if (exiled) {
     exiled.is_alive = false;
-    await admin
-      .from('players')
-      .update({ is_alive: false })
-      .eq('id', exiled.id);
-
     logs.push(
       createLogEntry(
         room.round,
@@ -371,20 +375,6 @@ export async function finalizeVoting(
         'exile'
       )
     );
-  }
-
-  // Сбрасываем голоса и флаг вскрытия для всех игроков комнаты
-  await admin
-    .from('players')
-    .update({
-      voted_for_player_id: null,
-      has_revealed_this_round: false,
-    })
-    .eq('room_id', room.id);
-
-  for (const p of players) {
-    p.voted_for_player_id = null;
-    p.has_revealed_this_round = false;
   }
 
   const remainingAlive = players
@@ -401,7 +391,8 @@ export async function finalizeVoting(
       )
     );
 
-    await admin
+    // Атомарно захватываем переход voting -> finished, чтобы исключить гонку при одновременных запросах
+    const { data: lockedRoom } = await admin
       .from('rooms')
       .update({
         status: 'finished',
@@ -410,7 +401,28 @@ export async function finalizeVoting(
         final_summary: summary,
         game_log: logs,
       })
-      .eq('id', room.id);
+      .eq('id', room.id)
+      .eq('status', 'voting')
+      .eq('round', room.round)
+      .select('id')
+      .maybeSingle();
+
+    if (!lockedRoom) return;
+
+    if (exiled) {
+      await admin
+        .from('players')
+        .update({ is_alive: false })
+        .eq('id', exiled.id);
+    }
+
+    await admin
+      .from('players')
+      .update({
+        voted_for_player_id: null,
+        has_revealed_this_round: false,
+      })
+      .eq('room_id', room.id);
     return;
   }
 
@@ -447,17 +459,8 @@ export async function finalizeVoting(
     );
   }
 
-  const updatedRoom: RoomRecord = {
-    ...room,
-    status: 'reveal',
-    round: nextRound,
-    catastrophe: updatedCatastrophe,
-    reveal_order: nextRevealOrder,
-    phase_ends_at: null,
-    game_log: logs,
-  };
-
-  await admin
+  // Атомарно захватываем переход voting -> reveal
+  const { data: lockedNextRoom } = await admin
     .from('rooms')
     .update({
       status: 'reveal',
@@ -467,7 +470,43 @@ export async function finalizeVoting(
       phase_ends_at: null,
       game_log: logs,
     })
-    .eq('id', room.id);
+    .eq('id', room.id)
+    .eq('status', 'voting')
+    .eq('round', room.round)
+    .select('id')
+    .maybeSingle();
+
+  if (!lockedNextRoom) return;
+
+  if (exiled) {
+    await admin
+      .from('players')
+      .update({ is_alive: false })
+      .eq('id', exiled.id);
+  }
+
+  await admin
+    .from('players')
+    .update({
+      voted_for_player_id: null,
+      has_revealed_this_round: false,
+    })
+    .eq('room_id', room.id);
+
+  for (const p of players) {
+    p.voted_for_player_id = null;
+    p.has_revealed_this_round = false;
+  }
+
+  const updatedRoom: RoomRecord = {
+    ...room,
+    status: 'reveal',
+    round: nextRound,
+    catastrophe: updatedCatastrophe,
+    reveal_order: nextRevealOrder,
+    phase_ends_at: null,
+    game_log: logs,
+  };
 
   await advanceRevealTurnOrPhase(admin, updatedRoom, players);
 }
@@ -497,14 +536,20 @@ export async function checkAndAdvanceTimers(
       ),
     ];
 
-    await admin
+    const { data: lockedDiscussion } = await admin
       .from('rooms')
       .update({
         status: 'voting',
         phase_ends_at: votingEndsAt,
         game_log: logs,
       })
-      .eq('id', room.id);
+      .eq('id', room.id)
+      .eq('status', 'discussion')
+      .eq('round', room.round)
+      .select('id')
+      .maybeSingle();
+
+    if (!lockedDiscussion) return false;
 
     await processBotsVoting(admin, players);
     return true;
